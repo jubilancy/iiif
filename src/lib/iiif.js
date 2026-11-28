@@ -4,7 +4,17 @@
 export function langValues(v) {
   if (v == null) return [];
   if (typeof v === 'string' || typeof v === 'number') return [String(v)];
-  if (Array.isArray(v)) return v.flatMap(langValues);
+  if (Array.isArray(v)) {
+    // Presentation 2 language-tagged values: [{ '@language': 'sv', '@value': … }, { '@language': 'en', … }].
+    // Keep one language (English, then untagged, then the first) instead of repeating every translation.
+    if (v.length > 1 && v.every((x) => x && typeof x === 'object' && '@value' in x)) {
+      const lang = (x) => x['@language'] || '';
+      const pick = ['en', ''].find((l) => v.some((x) => lang(x) === l || (l === 'en' && lang(x).startsWith('en-'))));
+      const chosen = pick === undefined ? v.filter((x) => lang(x) === lang(v[0])) : v.filter((x) => lang(x) === pick || (pick === 'en' && lang(x).startsWith('en-')));
+      return chosen.flatMap(langValues);
+    }
+    return v.flatMap(langValues);
+  }
   if (typeof v === 'object') {
     if ('@value' in v) return langValues(v['@value']);
     if ('value' in v && !('en' in v) && !('none' in v)) return langValues(v.value);
@@ -17,6 +27,7 @@ export function langValues(v) {
 }
 
 const text = (v) => langValues(v).join(' ').trim();
+const firstText = (v) => (langValues(v)[0] || '').trim(); // titles and labels: one value, not every translation
 const arr = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
 const idOf = (o) => (typeof o === 'string' ? o : o?.id || o?.['@id'] || '');
 const httpOnly = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
@@ -39,6 +50,35 @@ export function serviceInfo(service) {
 
 export const imageUrl = (base, size) => `${base}/full/${size}/0/default.jpg`;
 export const bestFit = (base, w, h = w) => imageUrl(base, `!${w},${h}`);
+
+// Some image servers only answer a fixed set of sizes and return 403 for the rest (checked
+// 2026-11-28 against the Art Institute: `300,`, `!400,400`, `full/full` and widths above 2328
+// are refused; 145, 200, 291, 400, 582, 600, 843, 1164, 1686 and 2328 work).
+// Per IIIF, only the sizes in info.json `sizes` are guaranteed, so for such hosts pick from a list.
+const HOST_RULES = {
+  'www.artic.edu': { widths: [200, 400, 600, 843, 1686], noFull: true },
+};
+const hostRule = (base) => { try { return HOST_RULES[new URL(base).host]; } catch { return undefined; } };
+
+// URL for an image about `target` px on its long side. `dims` ({ width, height }) lets us avoid
+// asking for more than the image has: Image API 3 answers 400 to an upscale without `^`.
+export function sizedUrl(service, target, dims = {}) {
+  const { base, version } = service;
+  const rule = hostRule(base);
+  if (rule) {
+    const w = rule.widths.find((x) => x >= target) || rule.widths[rule.widths.length - 1];
+    return imageUrl(base, `${w},`);
+  }
+  const long = Math.max(dims.width || 0, dims.height || 0);
+  if (long && target >= long) return imageUrl(base, version === 3 ? 'max' : 'full');
+  return bestFit(base, target);
+}
+
+// The original-size URL, or null when the host refuses it.
+export function fullSizeUrl(service) {
+  if (hostRule(service.base)?.noFull) return null;
+  return imageUrl(service.base, service.version === 3 ? 'max' : 'full');
+}
 
 function linkList(m) {
   const links = [];
@@ -70,11 +110,13 @@ function canvasFrom(c, i, v3) {
   const svc = serviceInfo(res?.service);
   const direct = httpOnly(idOf(res));
   const thumbRaw = arr(c.thumbnail)[0];
-  const thumb = httpOnly(idOf(thumbRaw)) || (serviceInfo(thumbRaw?.service) ? bestFit(serviceInfo(thumbRaw.service).base, 200) : '')
-    || (svc ? bestFit(svc.base, 200) : direct);
+  const dims = { width: c.width || res?.width || 0, height: c.height || res?.height || 0 };
+  const thumbSvc = serviceInfo(thumbRaw?.service);
+  const thumb = httpOnly(idOf(thumbRaw)) || (thumbSvc ? sizedUrl(thumbSvc, 200) : '')
+    || (svc ? sizedUrl(svc, 200, dims) : direct);
   return {
     id: idOf(c) || String(i),
-    label: text(c.label) || `Image ${i + 1}`,
+    label: firstText(c.label) || `Image ${i + 1}`,
     width: c.width || res?.width || 0,
     height: c.height || res?.height || 0,
     service: svc,
@@ -96,11 +138,15 @@ export function normalizeManifest(m, url) {
   const provider = arr(m.provider)[0];
   const logoSrc = v3 ? arr(provider?.logo)[0] : m.logo;
   const attribution = v3 ? text(m.requiredStatement?.value) : text(m.attribution);
+  // Some manifests (Smithsonian) use an identifier as the label and keep the real title in metadata.
+  const label = firstText(m.label);
+  const metaTitle = metadata.find((p) => /^title$/i.test(p.label))?.values[0];
+  const title = metaTitle && (!label || (!/\s/.test(label) && /\d/.test(label))) ? metaTitle : label;
   return {
     url,
     version: v3 ? 3 : 2,
     isCollection,
-    title: text(m.label) || url,
+    title: title || url,
     summary: text(v3 ? m.summary : m.description),
     metadata,
     rights: httpOnly(idOf(v3 ? m.rights : m.license) || ''),
@@ -118,9 +164,11 @@ export function normalizeManifest(m, url) {
 export async function loadManifest(url, signal) {
   let r;
   try {
-    r = await fetch(url, { signal, headers: { Accept: 'application/json, application/ld+json' } });
+    const timeout = AbortSignal.timeout(30000);
+    r = await fetch(url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, headers: { Accept: 'application/json, application/ld+json' } });
   } catch (e) {
-    if (e.name === 'AbortError') throw e;
+    if (e.name === 'AbortError' && signal?.aborted) throw e;
+    if (e.name === 'TimeoutError') throw new Error('The manifest server took more than 30 seconds to answer. Try again in a moment.');
     throw new Error('Could not reach that manifest. The address may be wrong, or the server does not allow requests from other sites (CORS).');
   }
   if (!r.ok) throw new Error(`The manifest server answered HTTP ${r.status}.`);

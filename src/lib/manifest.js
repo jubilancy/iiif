@@ -1,45 +1,16 @@
 // Helpers for IIIF Presentation 2.x and 3.x manifests.
+import { normalizeManifest } from './iiif.js';
 
-function pickLang(value) {
-  if (!value) return '';
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) return value.map(pickLang).filter(Boolean)[0] || '';
-  if (value['@value']) return value['@value'];
-  if (value.value) return pickLang(value.value);
-  const langs = Object.keys(value);
-  if (!langs.length) return '';
-  const preferred = value.en || value.none || value[langs[0]];
-  return pickLang(preferred);
-}
-
-function thumbOf(m) {
-  const t = m.thumbnail;
-  if (!t) return '';
-  const first = Array.isArray(t) ? t[0] : t;
-  if (!first) return '';
-  if (typeof first === 'string') return first;
-  return first['@id'] || first.id || '';
-}
-
-function firstCanvasThumb(m) {
-  const canvas = m.items?.[0] || m.sequences?.[0]?.canvases?.[0];
-  if (!canvas) return '';
-  const t = thumbOf(canvas);
-  if (t) return t;
-  const img = canvas.images?.[0]?.resource;
-  const svc = img?.service;
-  const base = (Array.isArray(svc) ? svc[0] : svc)?.['@id'] || (Array.isArray(svc) ? svc[0] : svc)?.id;
-  return base ? `${base.replace(/\/$/, '')}/full/!300,300/0/default.jpg` : '';
-}
-
+// Summary used by the gallery and collage; built on the same reader as the item page.
 export function summarizeManifest(m, url) {
+  const n = normalizeManifest(m, url);
   return {
     url,
-    title: pickLang(m.label) || url,
-    thumbnail: thumbOf(m) || firstCanvasThumb(m),
+    title: n.title,
+    thumbnail: n.canvases[0]?.thumb || '',
     type: m.type || m['@type'] || '',
-    rights: m.rights || m.license || '',
-    attribution: pickLang(m.requiredStatement?.value) || pickLang(m.attribution) || '',
+    rights: n.rights,
+    attribution: n.attribution,
   };
 }
 
@@ -47,7 +18,7 @@ const cache = new Map();
 
 export function fetchManifestSummary(url) {
   if (!cache.has(url)) {
-    cache.set(url, fetch(url, { headers: { Accept: 'application/json, application/ld+json' } })
+    cache.set(url, fetch(url, { signal: AbortSignal.timeout(30000), headers: { Accept: 'application/json, application/ld+json' } })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();

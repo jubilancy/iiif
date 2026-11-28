@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import DeepZoom from '../components/DeepZoom.jsx';
 import RichText from '../components/RichText.jsx';
 import Viewer from './Viewer.jsx';
-import { loadManifest, bestFit, imageUrl } from '../lib/iiif.js';
+import Thumb from '../components/Thumb.jsx';
+import TheseusFrame, { theseusPageUrl } from '../components/TheseusFrame.jsx';
+import { loadManifest, sizedUrl, fullSizeUrl } from '../lib/iiif.js';
 import { addToCollage } from '../lib/collageStore.js';
 import { providerById } from '../providers/index.js';
 import { navigate, Link, viewerUrl } from '../lib/router.jsx';
@@ -22,34 +24,38 @@ function resolveManifest(path, search) {
 }
 
 function downloads(canvas) {
-  if (canvas?.service) {
-    const b = canvas.service.base;
-    return [
-      ['Small (400 px)', bestFit(b, 400)],
-      ['Medium (1000 px)', bestFit(b, 1000)],
-      ['Large (2000 px)', bestFit(b, 2000)],
-      ['Full size', imageUrl(b, canvas.service.version === 3 ? 'max' : 'full')],
-    ];
-  }
-  return canvas?.image ? [['Image', canvas.image]] : [];
+  if (!canvas?.service) return canvas?.image ? [['Image', canvas.image]] : [];
+  const dims = { width: canvas.width, height: canvas.height };
+  const out = [];
+  const seen = new Set();
+  const add = (label, href) => { if (href && !seen.has(href)) { seen.add(href); out.push([label, href]); } };
+  add('Small (400 px)', sizedUrl(canvas.service, 400, dims));
+  add('Medium (1000 px)', sizedUrl(canvas.service, 1000, dims));
+  add('Large (2000 px)', sizedUrl(canvas.service, 2000, dims));
+  add('Full size', fullSizeUrl(canvas.service));
+  return out;
 }
 
 export default function Item({ path, search, theme, disable, enable }) {
   const { url, provider } = useMemo(() => resolveManifest(path, search), [path, search]);
-  const [state, setState] = useState({ loading: Boolean(url), error: '', m: null });
+  // `state.url` records which manifest the state belongs to. When the URL changes (for example
+  // after submitting the form on /item) the old state is stale until the effect below runs, and
+  // reading `m` then crashed the page to blank.
+  const [loaded, setState] = useState({ url: '', loading: false, error: '', m: null });
+  const state = loaded.url === url ? loaded : { loading: Boolean(url), error: '', m: null };
   const [index, setIndex] = useState(0);
   const [tab, setTab] = useState('zoom');
   const [notice, setNotice] = useState('');
 
   useEffect(() => {
-    if (!url) { setState({ loading: false, error: '', m: null }); return undefined; }
+    if (!url) { setState({ url: '', loading: false, error: '', m: null }); return undefined; }
     const ctl = new AbortController();
-    setState({ loading: true, error: '', m: null });
+    setState({ url, loading: true, error: '', m: null });
     setIndex(0);
     loadManifest(url, ctl.signal)
-      .then((m) => { setState({ loading: false, error: '', m }); document.title = `${m.title} · IIIF at glosse.me`; })
-      .catch((e) => !ctl.signal.aborted && setState({ loading: false, error: e.message || String(e), m: null }));
-    return () => ctl.abort();
+      .then((m) => { setState({ url, loading: false, error: '', m }); document.title = `${m.title} · IIIF at glosse.me`; })
+      .catch((e) => !ctl.signal.aborted && setState({ url, loading: false, error: e.message || String(e), m: null }));
+    return () => { ctl.abort(); document.title = 'IIIF at glosse.me'; };
   }, [url]);
 
   const [manifestInput, setManifestInput] = useState('');
@@ -81,7 +87,8 @@ export default function Item({ path, search, theme, disable, enable }) {
       <section className="page">
         <h1>{m.title}</h1>
         <p className="muted">This URL is a IIIF Collection, not a single item.</p>
-        <ul>{m.children.map((c) => <li key={c.url}><Link to={`/item?manifest=${encodeURIComponent(c.url)}`}>{c.title || c.url}</Link></li>)}</ul>
+        <p className="muted small">{m.children.length.toLocaleString()} item{m.children.length === 1 ? '' : 's'}{m.children.length > 300 ? ' (first 300 shown)' : ''}.</p>
+        <ul>{m.children.slice(0, 300).map((c) => <li key={c.url}><Link to={`/item?manifest=${encodeURIComponent(c.url)}`}>{c.title || c.url}</Link></li>)}</ul>
       </section>
     );
   }
@@ -101,7 +108,7 @@ export default function Item({ path, search, theme, disable, enable }) {
         <div>
           <p className="muted small">{prov ? prov.name : m.provider?.name || 'IIIF item'}</p>
           <h1>{m.title}</h1>
-          {m.summary && m.summary !== m.title && <p className="lede"><RichText html={m.summary} /></p>}
+          {m.summary && m.summary !== m.title && <div className="lede"><RichText html={m.summary} /></div>}
         </div>
         {m.logo && <img className="item-logo" src={m.logo} alt={m.provider?.name || 'Provider logo'} />}
       </header>
@@ -109,11 +116,14 @@ export default function Item({ path, search, theme, disable, enable }) {
       <div className="tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'zoom'} className={tab === 'zoom' ? 'on' : 'ghost'} onClick={() => setTab('zoom')}>Zoom</button>
         <button role="tab" aria-selected={tab === 'viewer'} className={tab === 'viewer' ? 'on' : 'ghost'} onClick={() => setTab('viewer')}>Full viewer (plugins)</button>
+        <button role="tab" aria-selected={tab === 'theseus'} className={tab === 'theseus' ? 'on' : 'ghost'} onClick={() => setTab('theseus')}>Theseus</button>
       </div>
 
       <div className="item-main">
         <div className="item-stage">
-          {tab === 'zoom' ? <DeepZoom canvas={canvas} /> : (
+          {tab === 'zoom' ? <DeepZoom canvas={canvas} /> : tab === 'theseus' ? (
+            <div className="item-viewer-box"><TheseusFrame manifest={url} theme={theme} canvasIndex={index} /></div>
+          ) : (
             <div className="item-viewer-box"><Viewer manifests={[url]} theme={theme} disable={disable} enable={enable} /></div>
           )}
           {m.canvases.length > 1 && (
@@ -121,7 +131,7 @@ export default function Item({ path, search, theme, disable, enable }) {
               {m.canvases.map((c, i) => (
                 <li key={c.id}>
                   <button className={i === index ? 'thumb on' : 'thumb ghost'} onClick={() => { setIndex(i); setTab('zoom'); }} aria-label={`Show ${c.label}`} aria-current={i === index}>
-                    {c.thumb ? <img src={c.thumb} alt="" loading="lazy" /> : c.label}
+                    <Thumb src={c.thumb} alt="" />
                   </button>
                 </li>
               ))}
@@ -137,6 +147,7 @@ export default function Item({ path, search, theme, disable, enable }) {
             {canvas?.service && <li><a href={`${canvas.service.base}/info.json`} target="_blank" rel="noreferrer">Image service (info.json)</a> <span className="muted small">Image API {canvas.service.version}.x</span></li>}
             <li><Link to={viewerUrl([url])}>Open in the full-page viewer</Link></li>
             <li><a href={`/embed?manifest=${encodeURIComponent(url)}`}>Embeddable viewer</a></li>
+            <li><a href={theseusPageUrl(url)} target="_blank" rel="noreferrer">Open in Theseus ↗</a></li>
           </ul>
           <div className="row small">
             <button className="ghost" onClick={() => copy(url, 'Manifest URL copied.')}>Copy manifest URL</button>
@@ -155,10 +166,10 @@ export default function Item({ path, search, theme, disable, enable }) {
           )}
 
           <h2>Rights</h2>
-          <p className="small">
+          <div className="small">
             {m.attribution ? <RichText html={m.attribution} /> : <span className="muted">No attribution statement in the manifest.</span>}
             {m.rights && <> · <a href={m.rights} target="_blank" rel="noreferrer">Rights statement</a></>}
-          </p>
+          </div>
         </aside>
       </div>
 
@@ -169,7 +180,7 @@ export default function Item({ path, search, theme, disable, enable }) {
             {m.metadata.map((p, i) => (
               <div key={`${p.label}-${i}`} className="kv">
                 <dt>{p.label}</dt>
-                <dd>{p.values.map((v, j) => <p key={j}><RichText html={v} /></p>)}</dd>
+                <dd>{p.values.map((v, j) => <div key={j} className="val"><RichText html={v} /></div>)}</dd>
               </div>
             ))}
           </dl>

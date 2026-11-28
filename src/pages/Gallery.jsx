@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { parseCsvObjects } from '../lib/csv.js';
 import { fetchManifestSummary, mapLimit } from '../lib/manifest.js';
 import { addToCollage } from '../lib/collageStore.js';
+import Thumb from '../components/Thumb.jsx';
 import { navigate, viewerUrl, Link } from '../lib/router.jsx';
 
 export default function Gallery() {
@@ -62,7 +63,7 @@ export default function Gallery() {
       <ul className="grid">
         {shown.map((r) => (
           <li key={r.manifest_url} className="card">
-            {r.thumbnail ? <img src={r.thumbnail} alt="" loading="lazy" /> : <div className="noimg">{r.state === 'error' ? 'Unavailable' : '…'}</div>}
+            {r.thumbnail ? <Thumb src={r.thumbnail} alt="" /> : <div className="noimg">{r.state === 'error' ? 'Unavailable' : '…'}</div>}
             <div className="card-body">
               <strong title={r.title}>{r.title || r.manifest_url}</strong>
               {r.collection && <span className="muted small">{r.collection}</span>}

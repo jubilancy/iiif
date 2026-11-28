@@ -99,3 +99,15 @@ Legend: [x] done and checked here; [~] built but not fully verified (reason give
 - [x] Tested end to end in headless Chromium with the V&A item `O1155200` (tiles loaded from `framemark.vam.ac.uk`) and an Internet Archive v3 manifest
 - [~] Not tested: the other IIIF Consortium members' sites (the item page is source-agnostic, but each one's manifest quirks are unchecked), and Library of Congress (its server returns 403 to the headless test browser)
 - [x] **Bug fixed:** the main viewer started with Mirador's "add resource" catalog open instead of the item (`isWorkspaceAddVisible` was wrongly `true`). The earlier "viewer mounts" check did not catch this.
+
+## Audit and fixes (2026-11-28)
+
+- [x] **Item page crashed to a blank page** when submitting the URL form on `/item` (state read before the manifest loaded). Fixed.
+- [x] **Art Institute images:** the server refuses most sizes, so every search thumbnail and the item-page image links returned 403. Fixed with a host-aware size picker; no full-size link for that host.
+- [x] **Internet Archive:** requests larger than the image returned 400 (Image API 3). Sizes are now clamped to the image.
+- [x] Gallery: Smithsonian card showed the identifier as its title (now uses the `Title` metadata); thumbnails that fail show "No preview" instead of a broken image.
+- [x] Europeana labels (language-tagged lists) no longer repeat every translation; IIIF Collections list at most 300 children; manifest requests time out after 30 seconds with a clear message; long URLs no longer overflow the item page at phone width; invalid nested paragraphs removed.
+- [x] Theseus viewer embedded (`/theseus` and an item-page tab).
+- [x] Browser audit script (`scripts/audit-site.cjs`, 57 checks, all passing on the local build) and source sampling scripts; results in `docs/SOURCES-GUIDE.md`.
+- [ ] Re-run the audit against the live site after deploying these fixes.
+- [ ] Open items in a normal browser: Art Institute, Smithsonian, Wellcome image tiles (the sandbox cannot).

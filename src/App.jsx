@@ -6,6 +6,7 @@ import Gallery from './pages/Gallery.jsx';
 import Search from './pages/Search.jsx';
 import Collage from './pages/Collage.jsx';
 import Item from './pages/Item.jsx';
+import Theseus from './pages/Theseus.jsx';
 
 function readTheme() {
   try {
@@ -32,21 +33,24 @@ export default function App() {
 
   const embed = path === '/embed';
   const isItem = path === '/item' || path.startsWith('/item/');
+  const isTheseus = path === '/theseus';
   const isViewer = path === '/viewer' || embed || (path === '/' && manifests.length > 0);
+  const fullHeight = isViewer || (isTheseus && (sp.get('manifest') || sp.get('iiif-content')));
 
   if (embed) return <Viewer manifests={manifests} theme={theme} embed disable={disable} enable={enable} />;
 
   let page;
   if (isViewer) page = <Viewer manifests={manifests} theme={theme} disable={disable} enable={enable} />;
+  else if (isTheseus) page = <Theseus search={search} theme={theme} />;
   else if (isItem) page = <Item path={path} search={search} theme={theme} disable={disable} enable={enable} />;
   else if (path === '/search') page = <Search />;
   else if (path === '/collage') page = <Collage />;
   else page = <Gallery />;
 
-  const navCls = (p) => (path === p || (p === '/' && !isViewer && !['/search', '/collage'].includes(path) && !isItem) ? 'active' : '');
+  const navCls = (p) => (path === p || (p === '/' && !isViewer && !['/search', '/collage'].includes(path) && !isItem && !isTheseus) ? 'active' : '');
 
   return (
-    <div className={`app ${isViewer ? 'is-viewer' : ''}`}>
+    <div className={`app ${fullHeight ? 'is-viewer' : ''}`}>
       <header className="topbar">
         <Link to="/" className="brand">iiif.glosse.me</Link>
         <nav aria-label="Main">
@@ -55,11 +59,12 @@ export default function App() {
           <Link to="/item" className={isItem ? 'active' : ''}>Item</Link>
           <Link to="/collage" className={navCls('/collage')}>Collage{collage.length ? ` (${collage.length})` : ''}</Link>
           <Link to="/viewer" className={navCls('/viewer')}>Viewer</Link>
+          <Link to="/theseus" className={isTheseus ? 'active' : ''}>Theseus</Link>
         </nav>
         <button className="ghost" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Toggle theme">{theme === 'dark' ? '☀ Light' : '☾ Dark'}</button>
       </header>
       <main>{page}</main>
-      {!isViewer && (
+      {!fullHeight && (
         <footer className="foot muted small">
           Built on <a href="https://projectmirador.org" target="_blank" rel="noreferrer">Mirador</a>. Source on <a href="https://github.com/jubilancy/iiif" target="_blank" rel="noreferrer">GitHub</a> (MIT).
         </footer>
