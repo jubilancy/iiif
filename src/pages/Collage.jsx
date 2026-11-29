@@ -3,6 +3,7 @@ import { useCollage } from '../lib/useCollage.js';
 import { addToCollage, setCollage } from '../lib/collageStore.js';
 import { buildCollection, fetchManifestSummary, mapLimit, parseManifestLines } from '../lib/manifest.js';
 import { downloadBlob, renderCollagePng } from '../lib/exportPng.js';
+import Thumb from '../components/Thumb.jsx';
 import { navigate, viewerUrl } from '../lib/router.jsx';
 
 export default function Collage() {
@@ -78,7 +79,7 @@ export default function Collage() {
           <ul className="grid">
             {items.map((it, i) => (
               <li key={it.url} className="card">
-                {it.thumbnail ? <img src={it.thumbnail} alt="" loading="lazy" /> : <div className="noimg">No preview</div>}
+                <Thumb src={it.thumbnail} alt="" />
                 <div className="card-body">
                   <strong title={it.title}>{it.title}</strong>
                   <div className="row small">

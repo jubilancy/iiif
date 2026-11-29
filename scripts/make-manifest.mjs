@@ -9,6 +9,7 @@
 // Writes public/manifests/<name>.json (served at <base>/manifests/<name>.json).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
+import { sizedUrl, fullSizeUrl } from '../src/lib/iiif.js';
 
 const { values: o, positionals: infos } = parseArgs({
   allowPositionals: true,
@@ -43,6 +44,10 @@ for (const [i, url] of infos.entries()) {
   const { width, height } = info;
   if (!svcId || !width || !height) throw new Error(`${url}: missing id/width/height`);
   const n = i + 1;
+  const service = { base: svcId, version: v3 ? 3 : 2 };
+  const dims = { width, height };
+  const thumbUrl = sizedUrl(service, 300, dims);      // host-aware: some servers refuse arbitrary sizes
+  const bodyUrl = fullSizeUrl(service) || sizedUrl(service, 2000, dims);
   const canvasId = `${manifestId}/canvas/${n}`;
   const profile = Array.isArray(info.profile) ? info.profile[0] : info.profile;
   items.push({
@@ -51,7 +56,7 @@ for (const [i, url] of infos.entries()) {
     label: { none: [`Image ${n}`] },
     width,
     height,
-    thumbnail: [{ id: `${svcId}/full/!300,300/0/default.jpg`, type: 'Image', format: 'image/jpeg' }],
+    thumbnail: [{ id: thumbUrl, type: 'Image', format: 'image/jpeg' }],
     items: [{
       id: `${canvasId}/page`,
       type: 'AnnotationPage',
@@ -61,7 +66,7 @@ for (const [i, url] of infos.entries()) {
         motivation: 'painting',
         target: canvasId,
         body: {
-          id: v3 ? `${svcId}/full/max/0/default.jpg` : `${svcId}/full/full/0/default.jpg`,
+          id: bodyUrl,
           type: 'Image',
           format: 'image/jpeg',
           width,

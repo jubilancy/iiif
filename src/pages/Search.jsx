@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { providers, providerById } from '../providers/index.js';
 import { addToCollage } from '../lib/collageStore.js';
+import Thumb from '../components/Thumb.jsx';
 import { navigate, viewerUrl } from '../lib/router.jsx';
 
 function interleave(lists) {
@@ -73,7 +74,7 @@ export default function Search() {
       <ul className="grid">
         {state.items.map((it) => (
           <li key={`${it.source}:${it.id}`} className="card">
-            {it.thumbnail ? <img src={it.thumbnail} alt="" loading="lazy" /> : <div className="noimg">No preview</div>}
+            <Thumb src={it.thumbnail} alt="" />
             <div className="card-body">
               <strong title={it.title}>{it.title}</strong>
               <span className="muted small">{[it.creator, it.date].filter(Boolean).join(' · ')}</span>

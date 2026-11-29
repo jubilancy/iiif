@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import OpenSeadragon from 'openseadragon';
+import { sizedUrl } from '../lib/iiif.js';
 
 // Deep zoom straight from the source's IIIF Image API (info.json), via OpenSeadragon.
 // If the image server blocks cross-origin tile requests, fall back to a plain <img>.
@@ -28,9 +29,9 @@ export default function DeepZoom({ canvas }) {
     return () => { viewer.destroy(); osd.current = null; };
   }, [canvas]);
 
-  if (!canvas) return <p className="muted">This manifest has no images.</p>;
+  if (!canvas) return <p className="muted">This manifest lists no images. It may be restricted, or hold non-image media such as audio or video.</p>;
   if (failed) {
-    const src = canvas.service ? `${canvas.service.base}/full/!1400,1400/0/default.jpg` : canvas.image;
+    const src = canvas.service ? sizedUrl(canvas.service, 1400, canvas) : canvas.image;
     return (
       <div className="dz-fallback">
         <img src={src} alt={canvas.label} />

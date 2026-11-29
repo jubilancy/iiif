@@ -9,7 +9,7 @@
   },
   "summary": {
     "en": [
-      "Example manifest built from the Art Institute of Chicago's public-domain image (Georges Seurat, 1884–86)."
+      "Example manifest built from the Art Institute's public-domain image (Georges Seurat, 1884–86)."
     ]
   },
   "rights": "https://creativecommons.org/publicdomain/zero/1.0/",
@@ -27,7 +27,7 @@
   },
   "thumbnail": [
     {
-      "id": "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/!300,300/0/default.jpg",
+      "id": "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/400,/0/default.jpg",
       "type": "Image",
       "format": "image/jpeg"
     }
@@ -45,7 +45,7 @@
       "height": 6237,
       "thumbnail": [
         {
-          "id": "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/!300,300/0/default.jpg",
+          "id": "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/400,/0/default.jpg",
           "type": "Image",
           "format": "image/jpeg"
         }
@@ -61,7 +61,7 @@
               "motivation": "painting",
               "target": "https://iiif.glosse.me/manifests/sunday-on-la-grande-jatte.json/canvas/1",
               "body": {
-                "id": "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/full/0/default.jpg",
+                "id": "https://www.artic.edu/iiif/2/2d484387-2509-5e8e-2c43-22f9981972eb/full/1686,/0/default.jpg",
                 "type": "Image",
                 "format": "image/jpeg",
                 "width": 9310,
