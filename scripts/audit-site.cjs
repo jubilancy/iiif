@@ -220,6 +220,22 @@ const t = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 
   t('docs: unknown path shows a not-found page', /Not found/.test(await p.locator('.docs-body').innerText()));
   await p.close();
 
+  // ---------- Private (encrypted) docs ----------
+  p = await open('/docs/private/notes', 2000);
+  t('private: page asks for a passphrase and shows no content', (await p.locator('input[type=password]').count()) === 1 && !/Rombout|Cloudinary|artvee/i.test(await p.content()));
+  await p.fill('input[type=password]', 'definitely wrong passphrase');
+  await p.click('button:has-text("Unlock")');
+  await p.waitForTimeout(4000);
+  t('private: wrong passphrase is rejected', /Wrong passphrase/.test(await p.locator('[role=alert]').textContent()) && !/Rombout/i.test(await p.locator('.docs-body').innerText()));
+  if (process.env.PRIVATE_PASS) {
+    await p.fill('input[type=password]', process.env.PRIVATE_PASS);
+    await p.click('button:has-text("Unlock")');
+    await p.waitForTimeout(6000);
+    const txt = await p.locator('.docs-body').innerText();
+    t('private: right passphrase decrypts and renders the notes', /Notes, organized/.test(txt) && /Rombout/.test(txt) && !/\[\[/.test(txt), `${txt.length} chars`);
+  }
+  await p.close();
+
   // ---------- Collage ----------
   p = await open('/collage', 1500);
   await p.fill('textarea', ['https://iiif.vam.ac.uk/collections/O1155200/manifest.json', 'https://iiif.wellcomecollection.org/presentation/v2/b22396147', 'https://iiif.vam.ac.uk/collections/O1155200/manifest.json', 'not a url', 'https://example.com/nope'].join('\n'));

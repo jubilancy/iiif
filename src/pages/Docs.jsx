@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Link, navigate } from '../lib/router.jsx';
@@ -75,6 +75,13 @@ function Index() {
       <h1>Docs</h1>
       <p className="muted">The Markdown files in the repository's <code>docs/</code> folder, rendered from the same build as the site.</p>
       <ul className="doclist">{top.map(item)}</ul>
+      {PRIVATE.length > 0 && (
+        <>
+          <h2>Private (encrypted)</h2>
+          <p className="muted small">Stored as ciphertext in the repository; they need a passphrase to read.</p>
+          <ul className="privlist">{PRIVATE.map((p) => <li key={p.name}><Link to={`/docs/private/${p.name}`}>{p.label}</Link></li>)}</ul>
+        </>
+      )}
       {archive.length > 0 && (
         <>
           <h2>Project notes (chat archive)</h2>
@@ -82,6 +89,79 @@ function Index() {
         </>
       )}
     </>
+  );
+}
+
+// Private pages: encrypted at build time (scripts/private-docs.mjs), decrypted in the browser.
+// The repository and the site only ever hold ciphertext; the passphrase is never stored.
+const encrypted = import.meta.glob('../private/*.enc.json', { eager: true, import: 'default' });
+const PRIVATE = Object.entries(encrypted).map(([path, e]) => ({ name: path.split('/').pop().replace('.enc.json', ''), ...e }));
+
+const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+async function decrypt(entry, passphrase) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', enc.encode(passphrase.normalize('NFKC').trim()), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(entry.salt), iterations: entry.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(entry.iv), additionalData: enc.encode(entry.label) }, key, b64(entry.ct));
+  return new TextDecoder().decode(buf);
+}
+
+function PrivateDoc({ entry }) {
+  const [pass, setPass] = useState('');
+  const [text, setText] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { document.title = `${entry.label} · Docs · IIIF at glosse.me`; return () => { document.title = 'IIIF at glosse.me'; }; }, [entry]);
+  async function unlock(e) {
+    e.preventDefault();
+    setBusy(true); setError('');
+    try {
+      if (!crypto?.subtle) throw new Error('This browser blocks decryption on this page (it needs HTTPS).');
+      setText(await decrypt(entry, pass));
+      setPass('');
+    } catch (err) {
+      setError(/blocks/.test(String(err.message)) ? err.message : 'Wrong passphrase.');
+    }
+    setBusy(false);
+  }
+  if (text) {
+    return (
+      <article className="doc private">
+        <p className="muted small">Decrypted in your browser. Close the tab to lock it again.</p>
+        <Md body={text} rel="private/x" />
+      </article>
+    );
+  }
+  return (
+    <article className="doc">
+      <h1>{entry.label}</h1>
+      <p className="muted">This page is encrypted. Enter the passphrase to read it.</p>
+      <form className="row" onSubmit={unlock}>
+        <input type="password" autoComplete="off" required value={pass} onChange={(e) => setPass(e.target.value)} placeholder="Passphrase" aria-label="Passphrase" />
+        <button type="submit" disabled={busy}>{busy ? 'Decrypting…' : 'Unlock'}</button>
+      </form>
+      {error && <p role="alert" className="error">{error}</p>}
+    </article>
+  );
+}
+
+function Md({ body, rel }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a: ({ href, children }) => {
+          const r = resolveHref(href, rel);
+          if (r.to) return <Link to={r.to}>{children}</Link>;
+          if (r.anchor) return <a href={r.href}>{children}</a>;
+          return <a href={r.href} target="_blank" rel="noopener noreferrer">{children}</a>;
+        },
+        table: ({ children }) => <div className="table-wrap"><table>{children}</table></div>,
+      }}
+    >
+      {body}
+    </ReactMarkdown>
   );
 }
 
@@ -99,20 +179,7 @@ function Doc({ doc }) {
           {doc.tags.length > 0 && <p className="tags">{doc.tags.map((t) => <span key={t} className="tag">{t}</span>)}</p>}
         </div>
       )}
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          a: ({ href, children }) => {
-            const r = resolveHref(href, doc.rel);
-            if (r.to) return <Link to={r.to}>{children}</Link>;
-            if (r.anchor) return <a href={r.href}>{children}</a>;
-            return <a href={r.href} target="_blank" rel="noopener noreferrer">{children}</a>;
-          },
-          table: ({ children }) => <div className="table-wrap"><table>{children}</table></div>,
-        }}
-      >
-        {body}
-      </ReactMarkdown>
+      <Md body={body} rel={doc.rel} />
       <p className="muted small">Source: <a href={`${REPO}/docs/${doc.rel}.md`} target="_blank" rel="noreferrer">docs/{doc.rel}.md</a></p>
     </article>
   );
@@ -130,13 +197,16 @@ export default function Docs({ path }) {
       <nav className="docs-nav" aria-label="Docs">
         <Link to="/docs" className={!rel ? 'on' : ''}>All docs</Link>
         {groups.top.map((d) => <Link key={d.rel} to={`/docs/${d.rel}`} className={rel === d.rel ? 'on' : ''}>{d.title}</Link>)}
+        {PRIVATE.length > 0 && <p className="docs-group">Private (encrypted)</p>}
+        {PRIVATE.map((p) => <Link key={p.name} to={`/docs/private/${p.name}`} className={rel === `private/${p.name}` ? 'on' : ''}>{p.label}</Link>)}
         {groups.archive.length > 0 && <p className="docs-group">Project notes</p>}
         {groups.archive.map((d) => <Link key={d.rel} to={`/docs/${d.rel}`} className={rel === d.rel ? 'on' : ''}>{d.title}</Link>)}
       </nav>
       <section className="docs-body">
         {!rel && <Index />}
         {rel && doc && <Doc doc={doc} />}
-        {rel && !doc && (
+        {rel.startsWith('private/') && PRIVATE.find((p) => `private/${p.name}` === rel) && <PrivateDoc key={rel} entry={PRIVATE.find((p) => `private/${p.name}` === rel)} />}
+        {rel && !doc && !(rel.startsWith('private/') && PRIVATE.find((p) => `private/${p.name}` === rel)) && (
           <>
             <h1>Not found</h1>
             <p className="muted">There is no document at <code>docs/{rel}.md</code>.</p>

@@ -20,6 +20,10 @@ npm run build    # production build to dist/
 
 Plugin switches (query string): `?disable=share,cropper` turns plugins off; `?enable=textoverlay` turns the opt-in text overlay on. Names are listed in `src/plugins.js`.
 
+## Private pages
+
+The Docs tab can hold encrypted pages that need a passphrase to read (ciphertext only in the repository). See [docs/PRIVATE.md](docs/PRIVATE.md).
+
 ## Testing
 
 `node scripts/audit-site.cjs` runs a browser audit of every feature; the Node scripts sample items from each source. See [docs/TESTING.md](docs/TESTING.md) and [docs/SOURCES-GUIDE.md](docs/SOURCES-GUIDE.md).
