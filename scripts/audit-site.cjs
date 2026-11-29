@@ -182,6 +182,44 @@ const t = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 
   t('theseus: item page has "Open in Theseus" link', (await p.locator('a:has-text("Open in Theseus")').count()) === 1);
   await p.close();
 
+  // ---------- Docs ----------
+  p = await open('/docs', 3000);
+  const docLinks = await p.$$eval('.docs-body .doclist a', (as) => as.map((a) => a.getAttribute('href')));
+  t('docs: index lists every file in docs/', docLinks.length === fs.readdirSync('docs').filter((f) => f.endsWith('.md')).length + fs.readdirSync('docs/chat-archive').filter((f) => f.endsWith('.md')).length, `${docLinks.length} links`);
+  t('docs: nav tab is active', /active/.test(await p.locator('nav[aria-label=Main] a:has-text("Docs")').getAttribute('class')));
+  let docFail = [];
+  for (const href of docLinks) {
+    await p.goto(B + href, { waitUntil: 'load' });
+    await p.waitForTimeout(700);
+    const txt = await p.locator('.docs-body').innerText();
+    const bad = [];
+    if (!(await p.locator('.docs-body h1').count())) bad.push('no h1');
+    if (/\[\[|\]\]/.test(txt)) bad.push('raw wikilink');
+    if (/^---$/m.test(txt) || /date generated:/.test(txt)) bad.push('frontmatter shown');
+    if (/Not found/.test(txt)) bad.push('not found');
+    if (txt.length < 150) bad.push('too short');
+    if (bad.length) docFail.push(href + ' ' + bad.join(','));
+  }
+  t('docs: every doc renders (h1, no raw wikilinks/frontmatter)', docFail.length === 0, docFail.slice(0, 3).join(' | '));
+  await p.goto(B + '/docs/SOURCES-GUIDE', { waitUntil: 'load' });
+  await p.waitForTimeout(1500);
+  t('docs: tables render', (await p.locator('.docs-body table').count()) >= 8);
+  t('docs: external links open in a new tab', (await p.$$eval('.docs-body a[href^="http"]', (as) => as.every((a) => a.target === '_blank'))));
+  await p.goto(B + '/docs/chat-archive/00-index', { waitUntil: 'load' });
+  await p.waitForTimeout(1500);
+  await p.locator('.docs-body a[href^="/docs/chat-archive/"]').first().click();
+  await p.waitForTimeout(800);
+  t('docs: wikilink navigates inside the app', /\/docs\/chat-archive\/[^/]+$/.test(p.url()) && (await p.locator('.docs-body h1').count()) > 0, p.url().replace(B, ''));
+  await p.goto(B + '/docs/TESTING', { waitUntil: 'load' });
+  await p.waitForTimeout(1200);
+  await p.locator('.docs-body a:has-text("SOURCES-GUIDE")').first().click();
+  await p.waitForTimeout(800);
+  t('docs: relative .md link navigates inside the app', /\/docs\/SOURCES-GUIDE$/.test(p.url()), p.url().replace(B, ''));
+  await p.goto(B + '/docs/does-not-exist', { waitUntil: 'load' });
+  await p.waitForTimeout(1000);
+  t('docs: unknown path shows a not-found page', /Not found/.test(await p.locator('.docs-body').innerText()));
+  await p.close();
+
   // ---------- Collage ----------
   p = await open('/collage', 1500);
   await p.fill('textarea', ['https://iiif.vam.ac.uk/collections/O1155200/manifest.json', 'https://iiif.wellcomecollection.org/presentation/v2/b22396147', 'https://iiif.vam.ac.uk/collections/O1155200/manifest.json', 'not a url', 'https://example.com/nope'].join('\n'));
@@ -207,7 +245,7 @@ const t = (name, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 
 
   // ---------- Mobile layout ----------
   const mctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 375, height: 800 } });
-  for (const path of ['/', '/search?q=print&source=vam', '/item/vam/O1155200', '/collage']) {
+  for (const path of ['/', '/search?q=print&source=vam', '/item/vam/O1155200', '/collage', '/docs', '/docs/SOURCES-GUIDE', '/theseus']) {
     const mp = await mctx.newPage();
     await mp.goto(B + path, { waitUntil: 'load' });
     await mp.waitForTimeout(6000);

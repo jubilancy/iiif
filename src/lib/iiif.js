@@ -57,6 +57,9 @@ export const bestFit = (base, w, h = w) => imageUrl(base, `!${w},${h}`);
 // Per IIIF, only the sizes in info.json `sizes` are guaranteed, so for such hosts pick from a list.
 const HOST_RULES = {
   'www.artic.edu': { widths: [200, 400, 600, 843, 1686], noFull: true },
+  // New York Public Library (checked 2026-11-29): `full/450,` works, `full/500,` and anything
+  // larger, `!1000,1000`, `full/max` and `full/full` are refused (403/400). Tiles work.
+  'iiif.nypl.org': { max: 400, noFull: true },
 };
 const hostRule = (base) => { try { return HOST_RULES[new URL(base).host]; } catch { return undefined; } };
 
@@ -66,7 +69,9 @@ export function sizedUrl(service, target, dims = {}) {
   const { base, version } = service;
   const rule = hostRule(base);
   if (rule) {
-    const w = rule.widths.find((x) => x >= target) || rule.widths[rule.widths.length - 1];
+    const w = rule.widths
+      ? rule.widths.find((x) => x >= target) || rule.widths[rule.widths.length - 1]
+      : Math.min(target, rule.max);
     return imageUrl(base, `${w},`);
   }
   const long = Math.max(dims.width || 0, dims.height || 0);
