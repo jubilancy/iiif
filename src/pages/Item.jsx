@@ -6,19 +6,23 @@ import Thumb from '../components/Thumb.jsx';
 import TheseusFrame, { theseusPageUrl } from '../components/TheseusFrame.jsx';
 import { loadManifest, sizedUrl, fullSizeUrl } from '../lib/iiif.js';
 import { addToCollage } from '../lib/collageStore.js';
-import { providerById } from '../providers/index.js';
+import { providerById, shortcutById, itemShortcuts } from '../providers/index.js';
 import { navigate, Link, viewerUrl } from '../lib/router.jsx';
 
 // /item?manifest=URL            any IIIF manifest
-// /item/vam/O1155200[/slug]     provider shortcuts (same shape as the V&A's own item URLs)
+// /item/vam/O1155200[/slug]     shortcuts (same shape as the V&A's own item URLs); list in src/providers/index.js
 function resolveManifest(path, search) {
   const sp = new URLSearchParams(search);
   const direct = sp.get('manifest');
   if (direct) return { url: direct, provider: sp.get('source') || '' };
-  const m = path.match(/^\/item\/([^/]+)\/([^/]+)/);
+  const m = path.match(/^\/item\/([^/]+)\/(.+)$/);
   if (m) {
-    const p = providerById[m[1]];
-    if (p?.manifestFor) return { url: p.manifestFor(decodeURIComponent(m[2])), provider: m[1] };
+    const p = shortcutById[m[1]];
+    if (p) {
+      // The V&A style allows a trailing slug (/item/vam/O1155200/the-temptation...); keep only the id parts.
+      const parts = m[2].split('/').filter(Boolean).slice(0, p.segments || 1);
+      if (parts.length === (p.segments || 1)) return { url: p.manifestFor(parts.map(decodeURIComponent).join('/')), provider: m[1] };
+    }
   }
   return { url: '', provider: '' };
 }
@@ -63,12 +67,17 @@ export default function Item({ path, search, theme, disable, enable }) {
     return (
       <section className="page">
         <h1>Item page</h1>
+        {path.startsWith('/item/') && (() => {
+          const [, id] = path.match(/^\/item\/([^/]+)\/?(.*)$/) || [];
+          const sc = shortcutById[id];
+          return <p className="notice error">{sc ? `That ${sc.name} shortcut needs ${sc.segments} id part${sc.segments > 1 ? 's' : ''}, for example /item/${sc.id}/${sc.example || 'ID'}.` : `Unknown shortcut "${id}". Known: ${itemShortcuts.map((p) => p.id).join(', ')}.`}</p>;
+        })()}
         <p className="muted">Enter a IIIF manifest URL to get a collections-style item page: deep zoom served straight from the source's IIIF image server, its metadata, and a link back to the manifest.</p>
         <form className="row" onSubmit={(e) => { e.preventDefault(); if (manifestInput.trim()) navigate(`/item?manifest=${encodeURIComponent(manifestInput.trim())}`); }}>
           <input type="url" required value={manifestInput} onChange={(e) => setManifestInput(e.target.value)} placeholder="https://iiif.vam.ac.uk/collections/O1155200/manifest.json" aria-label="Manifest URL" />
           <button type="submit">Open</button>
         </form>
-        <p className="muted small">Or use a shortcut like <Link to="/item/vam/O1155200">/item/vam/O1155200</Link>. Providers: {Object.values(providerById).filter((p) => p.manifestFor).map((p) => p.id).join(', ')}.</p>
+        <p className="muted small">Or use a shortcut like <Link to="/item/vam/O1155200">/item/vam/O1155200</Link>. Sources: {itemShortcuts.map((p) => p.id).join(', ')}. Some need two id parts, like <Link to="/item/europeana/91609/SMVK_VKM_fotografi_1991944">/item/europeana/91609/SMVK_VKM_fotografi_1991944</Link>.</p>
       </section>
     );
   }
@@ -96,7 +105,7 @@ export default function Item({ path, search, theme, disable, enable }) {
   const canvas = m.canvases[index];
   const dl = downloads(canvas);
   const pageLink = m.links.find((l) => l.label === 'Source page') || m.links[0];
-  const prov = provider && providerById[provider];
+  const prov = provider && (providerById[provider] || shortcutById[provider]);
 
   async function copy(t, msg) {
     try { await navigator.clipboard.writeText(t); setNotice(msg); } catch { setNotice('Copy failed; select the text instead.'); }
